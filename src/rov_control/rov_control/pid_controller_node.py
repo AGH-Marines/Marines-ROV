@@ -7,6 +7,9 @@ from geometry_msgs.msg import Wrench, Twist
 from nav_msgs.msg import Path
 from std_msgs.msg import Bool
 from tf_transformations import euler_from_quaternion
+from diagnostic_msgs.msg import KeyValue
+
+
 
 
 def normalize_angle(a):
@@ -40,6 +43,7 @@ class PID:
         if self.out_limit is not None:
             out = max(min(out, self.out_limit), -self.out_limit)
         return out
+
 
 
 class PIDControllerNode(Node):
@@ -78,6 +82,7 @@ class PIDControllerNode(Node):
 
         self.create_subscription(Twist, '/marines_rov/cmd_vel', self.cmd_vel_callback, 10)
         self.create_subscription(Path, self.get_parameter('path_topic').value, self.path_callback, 10)
+        self.create_subscription(KeyValue, "pid_update", self.on_pid_update, 10)
 
         self.pid_x = PID(10.0, 0.3, 0.5, out_limit=60.0, integral_tau=3.0)
         self.pid_y = PID(7.0, 0.5, 1.0, out_limit=60.0, integral_tau=3.0)
@@ -107,6 +112,12 @@ class PIDControllerNode(Node):
     def cmd_vel_callback(self, msg):
         self.last_cmd_vel = msg
         self.last_cmd_vel_time = self.get_clock().now()
+
+    def on_pid_update(self, msg):
+        name, _, param = msg.key.partition(".")  # "yaw.kp" -> "yaw", "kp"
+        pid = getattr(self, f"pid_{name}", None)  # self.pid_yaw
+        if pid is not None and hasattr(pid, param):
+            setattr(pid, param, float(msg.value))
 
     def path_callback(self, msg: Path):
         self.path = msg.poses
