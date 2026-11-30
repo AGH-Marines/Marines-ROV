@@ -7,7 +7,7 @@ from geometry_msgs.msg import Wrench, Twist
 from nav_msgs.msg import Path
 from std_msgs.msg import Bool
 from tf_transformations import euler_from_quaternion
-from diagnostic_msgs.msg import KeyValue
+from rcl_interfaces.msg import SetParametersResult
 
 
 
@@ -67,6 +67,19 @@ class PIDControllerNode(Node):
         self.declare_parameter('forward_motion_only', True)
         self.declare_parameter('lateral_force_scale', 0.1)
 
+        pid_defaults = {
+            'x': (10.0, 0.3, 0.5, 60.0, 3.0),
+            'y': (7.0, 0.5, 1.0, 60.0, 3.0),
+            'z': (10.0, 0.4, 0.5, 60.0, 0.0),
+            'roll': (15.0, 0.5, 2.0, 40.0, 0.0),
+            'pitch': (15.0, 0.5, 2.0, 40.0, 0.0),
+            'yaw': (3.0, 0.05, 0.9, 30.0, 0.0),
+        }
+        pid_parameters = ('kp', 'ki', 'kd', 'out_limit', 'integral_tau')
+        for name, defaults in pid_defaults.items():
+            for parameter, default in zip(pid_parameters, defaults):
+                self.declare_parameter(f'pid_{name}.{parameter}', default)
+
         self.map_frame = self.get_parameter('map_frame').value
         self.base_frame = self.get_parameter('base_frame').value
         self.publish_path_complete = self.get_parameter('publish_path_complete').value
@@ -82,15 +95,24 @@ class PIDControllerNode(Node):
 
         self.create_subscription(Twist, '/marines_rov/cmd_vel', self.cmd_vel_callback, 10)
         self.create_subscription(Path, self.get_parameter('path_topic').value, self.path_callback, 10)
-        self.create_subscription(KeyValue, "pid_update", self.on_pid_update, 10)
 
-        self.pid_x = PID(10.0, 0.3, 0.5, out_limit=60.0, integral_tau=3.0)
-        self.pid_y = PID(7.0, 0.5, 1.0, out_limit=60.0, integral_tau=3.0)
-        self.pid_z = PID(10.0, 0.4, 0.5, out_limit=60.0, integral_tau=None)
-
-        self.pid_roll = PID(15.0, 0.5, 2.0, out_limit=40.0, integral_tau=None)
-        self.pid_pitch = PID(15.0, 0.5, 2.0, out_limit=40.0, integral_tau=None)
-        self.pid_yaw = PID(3.0, 0.05, 0.9, out_limit=30.0, integral_tau=None)
+        for name in pid_defaults:
+            values = {
+                parameter: self.get_parameter(f'pid_{name}.{parameter}').value
+                for parameter in pid_parameters
+            }
+            setattr(
+                self,
+                f'pid_{name}',
+                PID(
+                    values['kp'],
+                    values['ki'],
+                    values['kd'],
+                    out_limit=values['out_limit'],
+                    integral_tau=values['integral_tau'],
+                ),
+            )
+        self.add_on_set_parameters_callback(self.on_pid_parameters)
 
         self.hold_x = None
         self.hold_y = None
@@ -113,11 +135,46 @@ class PIDControllerNode(Node):
         self.last_cmd_vel = msg
         self.last_cmd_vel_time = self.get_clock().now()
 
-    def on_pid_update(self, msg):
-        name, _, param = msg.key.partition(".")  # "yaw.kp" -> "yaw", "kp"
-        pid = getattr(self, f"pid_{name}", None)  # self.pid_yaw
-        if pid is not None and hasattr(pid, param):
-            setattr(pid, param, float(msg.value))
+    def on_pid_parameters(self, parameters):
+        updates = []
+        allowed_params = {'kp', 'ki', 'kd', 'out_limit', 'integral_tau'}
+        for parameter in parameters:
+            if not parameter.name.startswith('pid_'):
+                continue
+            name, separator, param = parameter.name.partition('.')
+            pid = getattr(self, name, None)
+            value = parameter.value
+            if (
+                not separator
+                or pid is None
+                or param not in allowed_params
+                or isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0.0
+            ):
+                return SetParametersResult(
+                    successful=False,
+                    reason=f'Invalid PID parameter: {parameter.name}',
+                )
+            updates.append((pid, name, param, float(value)))
+
+        for pid, name, param, value in updates:
+            setattr(pid, param, value)
+            if param in {'ki', 'out_limit'}:
+                pid.integral_limit = (
+                    pid.out_limit / pid.ki
+                    if pid.out_limit is not None and pid.ki
+                    else None
+                )
+                if pid.integral_limit is not None:
+                    pid.integral = max(
+                        min(pid.integral, pid.integral_limit),
+                        -pid.integral_limit,
+                    )
+            self.get_logger().info(f'Updated {name}.{param} to {value}')
+
+        return SetParametersResult(successful=True)
 
     def path_callback(self, msg: Path):
         self.path = msg.poses

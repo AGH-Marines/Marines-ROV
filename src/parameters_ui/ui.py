@@ -2,9 +2,13 @@
 """Plain PID tuning UI (PyQt5). One row per PID, one column per parameter."""
 import sys
 
-from PyQt5.QtCore import Qt
+import rclpy
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QApplication, QDoubleSpinBox, QGridLayout,
                              QLabel, QSlider, QWidget)
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rcl_interfaces.srv import SetParameters
 
 # ---- EDIT HERE ----------------------------------------------------------
 # starting values: one row per PID
@@ -28,12 +32,54 @@ LIMITS = {
 # -------------------------------------------------------------------------
 
 
+class PIDTunerNode(Node):
+    def __init__(self):
+        super().__init__("pid_tuner_ui")
+        self.parameter_client = self.create_client(
+            SetParameters,
+            "/pid_controller_node/set_parameters",
+        )
+        self._service_warning_shown = False
+
+    def set_parameter(self, pid_name, param_name, value):
+        if not self.parameter_client.service_is_ready():
+            if not self._service_warning_shown:
+                self.get_logger().warning(
+                    "PID controller parameter services are unavailable; "
+                    "start pid_controller_node before tuning."
+                )
+                self._service_warning_shown = True
+            return
+
+        self._service_warning_shown = False
+        parameter = Parameter(
+            name=f"pid_{pid_name}.{param_name}",
+            value=float(value),
+        )
+        request = SetParameters.Request()
+        request.parameters = [parameter.to_parameter_msg()]
+        future = self.parameter_client.call_async(request)
+        future.add_done_callback(self._handle_parameter_response)
+
+    def _handle_parameter_response(self, future):
+        try:
+            response = future.result()
+        except Exception as exc:
+            self.get_logger().error(f"Failed to update PID parameter: {exc}")
+            return
+
+        for result in response.results:
+            if not result.successful:
+                self.get_logger().error(f"PID parameter update rejected: {result.reason}")
+
+
 class Cell(QWidget):
     """slider + number box for one value."""
 
-    def __init__(self, pid_name, param_name):
+    def __init__(self, pid_name, param_name, set_parameter):
         super().__init__()
         self.pid_name, self.param_name = pid_name, param_name
+        self.set_parameter = set_parameter
         self.lo, hi, self.step = LIMITS[param_name]
         lay = QGridLayout(self)
         lay.setContentsMargins(4, 0, 4, 0)
@@ -61,12 +107,14 @@ class Cell(QWidget):
 
     def _changed(self, v):
         self._show(v)
+        self.set_parameter(self.pid_name, self.param_name, v)
 
 
 
 class PidWindow(QWidget):
-    def __init__(self):
+    def __init__(self, ros_node):
         super().__init__()
+        self.ros_node = ros_node
         self.setWindowTitle("PID tuner")
         self.resize(1600, 800)
         grid = QGridLayout(self)
@@ -80,11 +128,29 @@ class PidWindow(QWidget):
             grid.setRowStretch(r, 1)             # equal height per PID
             grid.addWidget(QLabel(name.upper()), r, 0)
             for c, param in enumerate(LIMITS, start=1):
-                grid.addWidget(Cell(name, param), r, c)
+                grid.addWidget(Cell(name, param, self.set_pid_parameter), r, c)
+
+        self.ros_timer = QTimer(self)
+        self.ros_timer.timeout.connect(self.spin_ros)
+        self.ros_timer.start(10)
+
+    def set_pid_parameter(self, pid_name, param_name, value):
+        self.ros_node.set_parameter(pid_name, param_name, value)
+
+    def spin_ros(self):
+        rclpy.spin_once(self.ros_node, timeout_sec=0)
+
+    def closeEvent(self, event):
+        self.ros_timer.stop()
+        self.ros_node.destroy_node()
+        rclpy.shutdown()
+        super().closeEvent(event)
 
 
 if __name__ == "__main__":
+    rclpy.init()
+    ros_node = PIDTunerNode()
     app = QApplication(sys.argv)
-    window = PidWindow()
+    window = PidWindow(ros_node)
     window.show()
     sys.exit(app.exec_())
