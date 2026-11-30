@@ -66,6 +66,12 @@ def generate_launch_description():
 
     rviz_config = os.path.join(get_package_share_directory('rov_bringup'), 'rviz', 'default_view.rviz')
     rviz_node = Node(package='rviz2', executable='rviz2', name='rviz2', arguments=['-d', rviz_config])
+    pid_tuner_ui = Node(
+        package='rov_bringup',
+        executable='pid_tuner_ui',
+        name='pid_tuner_ui',
+        output='screen',
+    )
 
     urdf_path = os.path.join(get_package_share_directory('rov_bringup'), 'urdf', 'rov_visual.urdf')
     with open(urdf_path, 'r') as urdf_file:
@@ -106,6 +112,6 @@ def generate_launch_description():
         use_sim_arg, nav_mode_arg, world_arg,
         sim_launch, localization_launch, mapping_launch, navigation_launch,
         actuation_launch, mission_launch, dvl_converter, imu_filter,
-        zed_camera_tf, robot_state_publisher, rviz_node,
+        zed_camera_tf, robot_state_publisher, rviz_node, pid_tuner_ui,
         OpaqueFunction(function=_setup_navigation),
     ])

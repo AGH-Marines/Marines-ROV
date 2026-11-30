@@ -37,6 +37,12 @@ def generate_launch_description():
 
     rviz_config = os.path.join(get_package_share_directory('rov_bringup'), 'rviz', 'default_view.rviz')
     rviz_node = Node(package='rviz2', executable='rviz2', name='rviz2', arguments=['-d', rviz_config])
+    pid_tuner_ui = Node(
+        package='rov_bringup',
+        executable='pid_tuner_ui',
+        name='pid_tuner_ui',
+        output='screen',
+    )
 
     imu_filter = Node(
         package='tf2_ros',
@@ -50,5 +56,5 @@ def generate_launch_description():
         sim_launch, localization_launch, mapping_launch,
         control_launch, actuation_launch,
         joy_node, teleop_node,
-        rviz_node, imu_filter,
+        rviz_node, pid_tuner_ui, imu_filter,
     ])

@@ -15,4 +15,11 @@ install(DIRECTORY
   urdf
   DESTINATION share/${PROJECT_NAME}/
 )
+
+install(PROGRAMS
+  ../parameters_ui/ui.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME pid_tuner_ui
+)
+
 ament_package()

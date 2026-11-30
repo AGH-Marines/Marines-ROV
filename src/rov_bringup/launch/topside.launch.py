@@ -31,4 +31,13 @@ def generate_launch_description():
         arguments=['/zed/zed_node/rgb/image_rect_color'],
     )
 
-    return LaunchDescription([joy_node, teleop_node, rviz_node, rqt_node, zed_image_view])
+    pid_tuner_ui = Node(
+        package='rov_bringup',
+        executable='pid_tuner_ui',
+        name='pid_tuner_ui',
+        output='screen',
+    )
+
+    return LaunchDescription([
+        joy_node, teleop_node, rviz_node, rqt_node, zed_image_view, pid_tuner_ui,
+    ])
