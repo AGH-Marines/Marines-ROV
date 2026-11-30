@@ -9,12 +9,12 @@ from PyQt5.QtWidgets import (QApplication, QDoubleSpinBox, QGridLayout,
 # ---- EDIT HERE ----------------------------------------------------------
 # starting values: one row per PID
 START = {
-    "x":     {"kp": 1.0, "ki": 0.0, "kd": 0.0},
-    "y":     {"kp": 1.0, "ki": 0.0, "kd": 0.0},
-    "z":     {"kp": 1.0, "ki": 0.0, "kd": 0.0},
-    "roll":  {"kp": 1.0, "ki": 0.0, "kd": 0.0},
-    "pitch": {"kp": 1.0, "ki": 0.0, "kd": 0.0},
-    "yaw":   {"kp": 1.0, "ki": 0.0, "kd": 0.0},
+    "x": {"kp": 10.0, "ki": 0.3, "kd": 0.5, "out_limit": 60.0, "integral_tau": 3.0},
+    "y": {"kp": 7.0, "ki": 0.5, "kd": 1.0, "out_limit": 60.0, "integral_tau": 3.0},
+    "z": {"kp": 10.0, "ki": 0.4, "kd": 0.5, "out_limit": 60.0, "integral_tau": 0.0},
+    "roll": {"kp": 15.0, "ki": 0.5, "kd": 2.0, "out_limit": 40.0, "integral_tau": 0.0},
+    "pitch": {"kp": 15.0, "ki": 0.5, "kd": 2.0, "out_limit": 40.0, "integral_tau": 0.0},
+    "yaw": {"kp": 3.0, "ki": 0.05, "kd": 0.9, "out_limit": 30.0, "integral_tau": 0.0},
 }
 
 # slider limits: parameter -> (min, max, step)
@@ -22,6 +22,8 @@ LIMITS = {
     "kp": (0.0, 50.0, 0.01),
     "ki": (0.0, 10.0, 0.001),
     "kd": (0.0, 20.0, 0.01),
+    "out_limit": (0.0, 100.0, 0.5),
+    "integral_tau": (0.0, 10.0, 0.1),
 }
 # -------------------------------------------------------------------------
 
@@ -66,7 +68,7 @@ class PidWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("PID tuner")
-        self.resize(1200, 800)
+        self.resize(1600, 800)
         grid = QGridLayout(self)
         grid.setColumnStretch(0, 0)
         for c, param in enumerate(LIMITS, start=1):
