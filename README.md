@@ -106,6 +106,8 @@ Każde polecenie `ros2 launch` uruchamiaj po `source install/setup.bash`.
      use_sim:=true nav_mode:=hybrid world:=labirynt
    ```
 
+   Po uruchomieniu launchera otworzą się także RViz i okno `PID tuner`.
+
 3. Obserwuj Stonefish i RViz. System kolejno: lokalizuje pojazd, buduje OctoMap z chmury punktów, publikuje cel misji, wyznacza trasę RRT* i koryguje ją lokalnie, gdy w pobliżu są zajęte komórki mapy.
 
 4. W drugim terminalu kontenera sprawdź, czy pipeline działa:
@@ -134,6 +136,8 @@ Uruchamia Stonefish, EKF, OctoMap, regulator PID, alokator pędników, obsługę
 ros2 launch rov_bringup teleop_joy.launch.py use_sim:=true enable_mapping:=true
 ```
 
+Ta komenda uruchamia automatycznie także okno `PID tuner`.
+
 Domyślnie ładowany jest świat `underwater`. Aby włączyć sam symulator z innym światem:
 
 ```bash
@@ -150,6 +154,8 @@ Uruchamia symulację wraz z lokalizacją, mapowaniem, planowaniem globalnym, ste
 ```bash
 ros2 launch rov_bringup autonomy.launch.py use_sim:=true nav_mode:=hybrid world:=underwater
 ```
+
+Ta komenda uruchamia automatycznie także okno `PID tuner`.
 
 Tryby nawigacji:
 
@@ -287,4 +293,3 @@ Usługa `/rov_actuation/arm` uzbraja/rozbraja alokator; przed ruchem napędów u
 - **Brak danych z pada** — sprawdź, czy urządzenie jest widoczne w kontenerze (`ls /dev/input`) i czy `/joy` publikuje dane.
 - **Brak komunikacji topside–Jetson** — sprawdź wspólną sieć, `ROS_DOMAIN_ID`, zaporę sieciową i widoczność przez `ros2 node list`.
 - **Brak TF / problem z PID** — sprawdź `ros2 run tf2_tools view_frames`; jako bezpieczniejszy diagnostycznie fallback dla teleoperacji użyj `manual_jetson.launch.py`.
-
