@@ -12,6 +12,7 @@ WORLD_SCENARIOS = {
     'underwater': 'underwater_world.scn',
     'labirynt': 'labirynt.scn',
     'window_wall': 'window_wall.scn.template',
+    'pool' : 'pool.scn',
 }
 
 # Bounds for the randomized window position in window_wall (corridor is 10m wide, 4m tall)
