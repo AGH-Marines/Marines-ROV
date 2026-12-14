@@ -9,8 +9,8 @@ import rclpy
 import yaml
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QApplication, QDoubleSpinBox, QGridLayout,
-                             QHBoxLayout, QLabel, QMessageBox, QPushButton,
-                             QSlider, QVBoxLayout, QWidget)
+                             QLabel, QMessageBox, QPushButton, QSlider,
+                             QVBoxLayout, QWidget)
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rcl_interfaces.srv import SetParameters
@@ -195,27 +195,25 @@ class PidWindow(QWidget):
         self.ros_node = ros_node
         self.setWindowTitle("PID tuner")
         self.resize(1600, 800)
-        layout = QVBoxLayout(self)
-        toolbar = QHBoxLayout()
-        toolbar.addStretch()
-        save_all_button = QPushButton("Save All")
-        save_all_button.clicked.connect(self.save_all)
-        toolbar.addWidget(save_all_button)
-        layout.addLayout(toolbar)
-
-        grid = QGridLayout()
-        layout.addLayout(grid)
+        grid = QGridLayout(self)
         grid.setColumnStretch(0, 0)
+        grid.setColumnStretch(len(LIMITS) + 1, 0)
+        grid.setRowStretch(0, 0)
+
         for c, param in enumerate(LIMITS, start=1):
             grid.setColumnStretch(c, 1)          # equal width per parameter
             title = QLabel(param.upper())
             title.setAlignment(Qt.AlignCenter)
             grid.addWidget(title, 0, c)
 
+        save_all_button = QPushButton("Save All")
+        save_all_button.clicked.connect(self.save_all)
+        grid.addWidget(save_all_button, 0, len(LIMITS) + 1)
+
         self.cells = {}
         self.saved_values = {name: dict(params) for name, params in START.items()}
         for index, name in enumerate(START):
-            row = 1 + index * 2
+            row = index + 1
             grid.setRowStretch(row, 1)             # equal height per PID
             grid.addWidget(QLabel(name.upper()), row, 0)
             self.cells[name] = {}
@@ -228,9 +226,7 @@ class PidWindow(QWidget):
             save_button.clicked.connect(
                 lambda checked=False, pid_name=name: self.save_pid(pid_name)
             )
-            grid.addWidget(
-                save_button, row + 1, 0, 1, len(LIMITS) + 1, Qt.AlignRight
-            )
+            grid.addWidget(save_button, row, len(LIMITS) + 1)
 
         self.ros_timer = QTimer(self)
         self.ros_timer.timeout.connect(self.spin_ros)
