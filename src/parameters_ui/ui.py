@@ -1,25 +1,19 @@
 #!/usr/bin/env python3
 """Plain PID tuning UI (PyQt5). One row per PID, one column per parameter."""
+import os
 import sys
+import tempfile
+from pathlib import Path
 
 import rclpy
+import yaml
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QApplication, QDoubleSpinBox, QGridLayout,
-                             QLabel, QSlider, QWidget)
+                             QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                             QSlider, QVBoxLayout, QWidget)
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rcl_interfaces.srv import SetParameters
-
-# ---- EDIT HERE ----------------------------------------------------------
-# starting values: one row per PID
-START = {
-    "x": {"kp": 10.0, "ki": 0.3, "kd": 0.5, "out_limit": 60.0, "integral_tau": 3.0},
-    "y": {"kp": 7.0, "ki": 0.5, "kd": 1.0, "out_limit": 60.0, "integral_tau": 3.0},
-    "z": {"kp": 10.0, "ki": 0.4, "kd": 0.5, "out_limit": 60.0, "integral_tau": 0.0},
-    "roll": {"kp": 15.0, "ki": 0.5, "kd": 2.0, "out_limit": 40.0, "integral_tau": 0.0},
-    "pitch": {"kp": 15.0, "ki": 0.5, "kd": 2.0, "out_limit": 40.0, "integral_tau": 0.0},
-    "yaw": {"kp": 3.0, "ki": 0.05, "kd": 0.9, "out_limit": 30.0, "integral_tau": 0.0},
-}
 
 # slider limits: parameter -> (min, max, step)
 LIMITS = {
@@ -29,7 +23,71 @@ LIMITS = {
     "out_limit": (0.0, 100.0, 0.5),
     "integral_tau": (0.0, 10.0, 0.1),
 }
-# -------------------------------------------------------------------------
+
+
+def get_parameters_file():
+    script_path = Path(__file__).resolve()
+    adjacent_file = script_path.with_name("parameters.yaml")
+    if adjacent_file.is_file():
+        return adjacent_file
+
+    for parent in script_path.parents:
+        source_file = parent / "src" / "parameters_ui" / "parameters.yaml"
+        if source_file.is_file():
+            return source_file
+
+    return adjacent_file
+
+
+PARAMETERS_FILE = get_parameters_file()
+
+
+def load_start_values():
+    with PARAMETERS_FILE.open(encoding="utf-8") as file:
+        values = yaml.safe_load(file)
+
+    if not isinstance(values, dict) or not values:
+        raise ValueError(f"{PARAMETERS_FILE} must contain a mapping of PID values.")
+
+    for pid_name, params in values.items():
+        if not isinstance(pid_name, str) or not isinstance(params, dict):
+            raise ValueError("Each PID in parameters.yaml must map to parameter values.")
+        if set(params) != set(LIMITS):
+            raise ValueError(
+                f"PID '{pid_name}' must define exactly: {', '.join(LIMITS)}."
+            )
+        for param_name, value in params.items():
+            lo, hi, _ = LIMITS[param_name]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{pid_name}.{param_name} must be a number.")
+            if not lo <= value <= hi:
+                raise ValueError(
+                    f"{pid_name}.{param_name} must be between {lo} and {hi}."
+                )
+            params[param_name] = float(value)
+
+    return values
+
+
+START = load_start_values()
+
+
+def save_values(values):
+    PARAMETERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=PARAMETERS_FILE.parent,
+            delete=False,
+        ) as file:
+            yaml.safe_dump(values, file, sort_keys=False)
+            temporary_path = Path(file.name)
+        os.replace(temporary_path, PARAMETERS_FILE)
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
 
 
 class PIDTunerNode(Node):
@@ -40,6 +98,26 @@ class PIDTunerNode(Node):
             "/pid_controller_node/set_parameters",
         )
         self._service_warning_shown = False
+        self._initial_parameter_timer = self.create_timer(
+            0.5, self._send_initial_parameters
+        )
+
+    def _send_initial_parameters(self):
+        if not self.parameter_client.service_is_ready():
+            return
+
+        request = SetParameters.Request()
+        request.parameters = [
+            Parameter(
+                name=f"pid_{pid_name}.{param_name}",
+                value=float(value),
+            ).to_parameter_msg()
+            for pid_name, params in START.items()
+            for param_name, value in params.items()
+        ]
+        future = self.parameter_client.call_async(request)
+        future.add_done_callback(self._handle_parameter_response)
+        self._initial_parameter_timer.cancel()
 
     def set_parameter(self, pid_name, param_name, value):
         if not self.parameter_client.service_is_ready():
@@ -117,22 +195,78 @@ class PidWindow(QWidget):
         self.ros_node = ros_node
         self.setWindowTitle("PID tuner")
         self.resize(1600, 800)
-        grid = QGridLayout(self)
+        layout = QVBoxLayout(self)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch()
+        save_all_button = QPushButton("Save All")
+        save_all_button.clicked.connect(self.save_all)
+        toolbar.addWidget(save_all_button)
+        layout.addLayout(toolbar)
+
+        grid = QGridLayout()
+        layout.addLayout(grid)
         grid.setColumnStretch(0, 0)
         for c, param in enumerate(LIMITS, start=1):
             grid.setColumnStretch(c, 1)          # equal width per parameter
             title = QLabel(param.upper())
             title.setAlignment(Qt.AlignCenter)
             grid.addWidget(title, 0, c)
-        for r, name in enumerate(START, start=1):
-            grid.setRowStretch(r, 1)             # equal height per PID
-            grid.addWidget(QLabel(name.upper()), r, 0)
+
+        self.cells = {}
+        self.saved_values = {name: dict(params) for name, params in START.items()}
+        for index, name in enumerate(START):
+            row = 1 + index * 2
+            grid.setRowStretch(row, 1)             # equal height per PID
+            grid.addWidget(QLabel(name.upper()), row, 0)
+            self.cells[name] = {}
             for c, param in enumerate(LIMITS, start=1):
-                grid.addWidget(Cell(name, param, self.set_pid_parameter), r, c)
+                cell = Cell(name, param, self.set_pid_parameter)
+                self.cells[name][param] = cell
+                grid.addWidget(cell, row, c)
+
+            save_button = QPushButton(f"Save {name.upper()}")
+            save_button.clicked.connect(
+                lambda checked=False, pid_name=name: self.save_pid(pid_name)
+            )
+            grid.addWidget(
+                save_button, row + 1, 0, 1, len(LIMITS) + 1, Qt.AlignRight
+            )
 
         self.ros_timer = QTimer(self)
         self.ros_timer.timeout.connect(self.spin_ros)
         self.ros_timer.start(10)
+
+    def save_pid(self, pid_name):
+        values = {
+            name: dict(params)
+            for name, params in self.saved_values.items()
+        }
+        values[pid_name] = {
+            param_name: cell.spin.value()
+            for param_name, cell in self.cells[pid_name].items()
+        }
+        self._save(values)
+
+    def save_all(self):
+        values = {
+            pid_name: {
+                param_name: cell.spin.value()
+                for param_name, cell in pid_cells.items()
+            }
+            for pid_name, pid_cells in self.cells.items()
+        }
+        self._save(values)
+
+    def _save(self, values):
+        try:
+            save_values(values)
+        except OSError as exc:
+            QMessageBox.critical(
+                self, "Save failed", f"Could not save parameters:\n{exc}"
+            )
+            return
+
+        self.saved_values = values
 
     def set_pid_parameter(self, pid_name, param_name, value):
         self.ros_node.set_parameter(pid_name, param_name, value)
